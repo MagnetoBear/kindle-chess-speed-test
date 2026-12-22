@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kindle chess speed test</title>
+<style>
+body { margin: 0; padding: 14px; background: #fff; color: #000; font-family: Helvetica, Arial, sans-serif; font-size: 17px; line-height: 1.35; }
+h1 { font-size: 24px; margin: 0 0 6px; }
+h2 { font-size: 18px; margin: 18px 0 6px; }
+p { margin: 0 0 10px; }
+button { width: 100%; padding: 16px; font-size: 20px; font-weight: bold; background: #000; color: #fff; border: 2px solid #000; border-radius: 0; -webkit-appearance: none; }
+button[disabled] { background: #fff; color: #000; }
+table { width: 100%; border-collapse: collapse; }
+td, th { border: 1px solid #000; padding: 6px; text-align: left; vertical-align: top; font-size: 16px; }
+.small { font-size: 13px; word-wrap: break-word; word-break: break-all; }
+.note { font-size: 13px; margin-top: 14px; }
+a { color: #000; }
+</style>
+</head>
+<body>
+<h1>Kindle chess speed test</h1>
+<p id="status">Tap Start and leave this page open. It usually takes under a minute, and up to 4 minutes on a slow Kindle.</p>
+<button id="go" type="button">Start</button>
+
+<h2>Bots</h2>
+<table>
+<tr><th></th><th>Stockfish 10</th><th>tomitankChess 7</th></tr>
+<tr><td>Result</td><td id="s0">-</td><td id="t0">-</td></tr>
+<tr><td>Time to load</td><td id="s1">-</td><td id="t1">-</td></tr>
+<tr><td>Half-moves ahead in 5 s</td><td id="s2">-</td><td id="t2">-</td></tr>
+<tr><td>Positions per second</td><td id="s3">-</td><td id="t3">-</td></tr>
+</table>
+
+<h2>This browser</h2>
+<table>
+<tr><td>Version</td><td id="ver"></td></tr>
+<tr><td>Screen</td><td id="scr"></td></tr>
+<tr><td>Has</td><td id="has"></td></tr>
+<tr><td>Missing</td><td id="mis"></td></tr>
+</table>
+<p class="small" id="ua" style="margin-top:8px"></p>
+<p class="note">Nothing is sent anywhere: the results stay on this screen. Both bots are free software under the GPL v3, with small changes noted at the top of each file: <a href="https://github.com/niklasf/stockfish.js">Stockfish.js source</a> (<a href="licences/stockfish-GPL-3.0.txt">licence</a>), <a href="https://github.com/tomitank/tomitankChess">tomitankChess source</a> (<a href="licences/tomitankchess-GPL-3.0.txt">licence</a>).</p>
+
+<script>
+(function () {
+  function el(id) { return document.getElementById(id); }
+  function set(id, t) { var e = el(id); e.innerHTML = ''; e.appendChild(document.createTextNode(t)); }
+
+  var ua = navigator.userAgent, m = ua.match(/Chrom(?:e|ium)\/([\d.]+)/), k = ua.match(/AppleWebKit\/([\d.]+)/);
+  set('ver', m ? 'Chromium ' + m[1] : k ? 'WebKit ' + k[1] : 'Unknown');
+  set('scr', (window.innerWidth || 0) + ' x ' + (window.innerHeight || 0) + ', scale ' + (window.devicePixelRatio || 1));
+  set('ua', ua);
+  var storage = false;
+  try { localStorage.setItem('kst', '1'); storage = localStorage.getItem('kst') === '1'; localStorage.removeItem('kst'); } catch (e) {}
+  var checks = [
+    ['background workers', typeof Worker !== 'undefined'],
+    ['Float64Array', typeof Float64Array !== 'undefined'],
+    ['WebAssembly', typeof WebAssembly !== 'undefined'],
+    ['saving', storage],
+    ['offline pages (service worker)', 'serviceWorker' in navigator],
+    ['offline pages (old method)', 'applicationCache' in window]
+  ], has = [], mis = [], i;
+  for (i = 0; i < checks.length; i++) { (checks[i][1] ? has : mis).push(checks[i][0]); }
+  set('has', has.join(', ') || 'none');
+  set('mis', mis.join(', ') || 'none');
+
+  function test(file, col, done) {
+    var t0 = new Date().getTime(), last = '', w, timer, finished = false, searching = false;
+    function end(text) {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(timer);
+      try { w.terminate(); } catch (e) {}
+      set(col + '0', text);
+      done();
+    }
+    function limit(ms, text) { clearTimeout(timer); timer = setTimeout(function () { end(text); }, ms); }
+    if (typeof Worker === 'undefined') { end('No workers'); return; }
+    try { w = new Worker(file); } catch (e) { end('Failed: ' + e.message); return; }
+    limit(90000, 'Did not load in 90 s');
+    w.onerror = function (e) { end('Failed: ' + ((e && e.message) || 'unknown error')); };
+    w.onmessage = function (e) {
+      var line = String(e.data), d, n, s;
+      if (line.indexOf('uciok') === 0) {
+        w.postMessage('ucinewgame');
+        w.postMessage('isready');
+      } else if (line.indexOf('readyok') === 0 && !searching) {
+        searching = true;
+        set(col + '1', ((new Date().getTime() - t0) / 1000).toFixed(1) + ' s');
+        limit(30000, 'Loaded, but no move in 30 s');
+        w.postMessage('position fen r1bqkbnr/pp1ppppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4');
+        t0 = new Date().getTime();
+        w.postMessage('go movetime 5000');
+      } else if (/ nodes /.test(line)) {
+        last = line;
+      } else if (line.indexOf('bestmove') === 0) {
+        s = (new Date().getTime() - t0) / 1000;
+        d = last.match(/ depth (\d+)/); n = last.match(/ nodes (\d+)/);
+        set(col + '2', d ? d[1] : '?');
+        set(col + '3', n && s ? String(Math.round(n[1] / s)) : '?');
+        end('Works (' + (line.split(' ')[1] || '?') + ')');
+      }
+    };
+    w.postMessage('uci');
+  }
+
+  el('go').onclick = function () {
+    var ids = ['s', 't'], a, b;
+    for (a = 0; a < 2; a++) { for (b = 0; b < 4; b++) { set(ids[a] + b, '-'); } }
+    el('go').disabled = true;
+    set('go', 'Testing...');
+    set('status', 'Testing Stockfish 10 (1 of 2). Please leave this page open.');
+    test('engines/stockfish10.js', 's', function () {
+      set('status', 'Testing tomitankChess (2 of 2). Please leave this page open.');
+      test('engines/tomitank7.js', 't', function () {
+        set('status', 'Finished. Take a photo of this screen and send it to Claude.');
+        set('go', 'Run again');
+        el('go').disabled = false;
+      });
+    });
+  };
+})();
+</script>
+</body>
+</html>
