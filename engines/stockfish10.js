@@ -1,5 +1,3 @@
-/* Kindle speed test change: start with 16 MB of memory instead of 32 MB. */
-var Module={TOTAL_MEMORY:16777216};
 /*!
  * Stockfish copyright T. Romstad, M. Costalba, J. Kiiski, G. Linscott
  * and other contributors.
