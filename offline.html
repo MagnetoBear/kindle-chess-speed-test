@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Kindle chess offline check</title>
+<style>
+body { margin: 0; padding: 14px; background: #fff; color: #000; font-family: Helvetica, Arial, sans-serif; font-size: 17px; line-height: 1.35; }
+h1 { font-size: 24px; margin: 0 0 10px; }
+#big { border: 3px solid #000; padding: 12px; font-size: 21px; font-weight: bold; margin-bottom: 12px; }
+ol { margin: 0 0 12px; padding-left: 24px; }
+li { margin-bottom: 5px; }
+table { width: 100%; border-collapse: collapse; }
+td { border: 1px solid #000; padding: 6px; font-size: 16px; }
+.note { font-size: 13px; margin-top: 14px; }
+a { color: #000; }
+</style>
+</head>
+<body>
+<h1>Kindle chess offline check</h1>
+<div id="big">Checking...</div>
+<ol id="steps" style="display:none">
+<li>Bookmark this page in the browser menu.</li>
+<li>Close the browser and turn on airplane mode.</li>
+<li>Open the browser again and open the bookmark.</li>
+<li>Take a photo of what you see and send it to Claude, even if it is an error.</li>
+</ol>
+<table>
+<tr><td>Saved on this Kindle</td><td id="saved">...</td></tr>
+<tr><td>Internet right now</td><td id="net">...</td></tr>
+<tr><td>Stockfish start-up</td><td id="bot">...</td></tr>
+<tr><td>Stockfish's move</td><td id="move">...</td></tr>
+<tr><td>Protected from clean-up</td><td id="keep">...</td></tr>
+<tr><td>Space for saved pages</td><td id="space">...</td></tr>
+</table>
+<p class="note">Nothing is sent anywhere. Stockfish is free software under the GPL v3, changed to load ready-made start-up tables: <a href="https://github.com/niklasf/stockfish.js">source</a>, <a href="https://github.com/MagnetoBear/kindle-chess-speed-test">changes</a>.</p>
+<script>
+(function () {
+  function set(id, t) { var e = document.getElementById(id); e.innerHTML = ''; e.appendChild(document.createTextNode(t)); }
+  var openedFromCopy = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+  var online = null, saved = null, bot = null;
+
+  function verdict() {
+    if (saved === null || online === null || bot === null) { return; }
+    if (saved !== true) { set('big', 'This page could not be saved: ' + saved); return; }
+    if (!bot) { set('big', 'The page is saved, but Stockfish did not start.'); return; }
+    if (!online && openedFromCopy) { set('big', 'Offline works! This page and Stockfish ran with no internet.'); return; }
+    set('big', 'Saved. Now try it with Wi-Fi off:');
+    document.getElementById('steps').style.display = 'block';
+  }
+
+  function ping() {
+    var x = new XMLHttpRequest(), done = false;
+    function end(v) { if (done) { return; } done = true; online = v; set('net', v ? 'On' : 'Off'); verdict(); }
+    x.onload = function () { end(x.status === 200); };
+    x.onerror = x.ontimeout = function () { end(false); };
+    x.open('GET', 'ping.txt?' + new Date().getTime(), true);
+    x.timeout = 15000;
+    try { x.send(); } catch (e) { end(false); }
+  }
+
+  function startBot() {
+    var t0 = new Date().getTime(), w, ready = false, timer;
+    function end(ok, text) { if (bot !== null) { return; } bot = ok; clearTimeout(timer); try { w.terminate(); } catch (e) {} if (text) { set(ready ? 'move' : 'bot', text); } verdict(); }
+    timer = setTimeout(function () { end(false, 'Nothing after 90 s'); }, 90000);
+    try { w = new Worker('engines/stockfish10-fast.js'); } catch (e) { end(false, e.message); return; }
+    w.onerror = function (e) { end(false, 'Failed: ' + (e.message || 'unknown error')); };
+    w.onmessage = function (e) {
+      var l = String(e.data);
+      if (l.indexOf('uciok') === 0) { w.postMessage('isready'); }
+      else if (l.indexOf('readyok') === 0) {
+        ready = true;
+        set('bot', ((new Date().getTime() - t0) / 1000).toFixed(1) + ' s');
+        w.postMessage('position startpos moves e2e4');
+        w.postMessage('go movetime 3000');
+      } else if (l.indexOf('bestmove') === 0) { end(true, l.split(' ')[1]); }
+    };
+    w.postMessage('uci');
+  }
+
+  function storage() {
+    var s = navigator.storage;
+    if (!s || !s.persist) { set('keep', 'Unknown'); set('space', 'Unknown'); return; }
+    s.persist().then(function (p) { set('keep', p ? 'Yes' : 'No'); }, function () { set('keep', 'Unknown'); });
+    s.estimate().then(function (q) { set('space', Math.round(q.quota / 1048576) + ' MB, ' + (q.usage / 1048576).toFixed(1) + ' MB used'); }, function () { set('space', 'Unknown'); });
+  }
+
+  function isSaved(v) { saved = v; set('saved', v === true ? 'Yes' : 'No'); verdict(); ping(); startBot(); storage(); }
+
+  if (!navigator.serviceWorker) { isSaved('this browser has no way to do it.'); return; }
+  set('big', openedFromCopy ? 'Starting Stockfish...' : 'Saving to this Kindle...');
+  if (openedFromCopy) { isSaved(true); return; }
+  navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function () { isSaved(true); }, function (e) { isSaved(e.message); });
+})();
+</script>
+</body>
+</html>
