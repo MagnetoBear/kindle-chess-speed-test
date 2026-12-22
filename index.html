@@ -21,17 +21,19 @@ a { color: #000; }
 </head>
 <body>
 <h1>Kindle chess speed test</h1>
-<p id="status">Tap Start and leave this page open. It usually takes under a minute, and up to 4 minutes on a slow Kindle.</p>
+<p id="status">Tap Start and leave this page open. It should take about a minute.</p>
 <button id="go" type="button">Start</button>
 
 <h2>Bots</h2>
 <table>
-<tr><th></th><th>Stockfish 10</th><th>tomitankChess 7</th></tr>
-<tr><td>Result</td><td id="s0">-</td><td id="t0">-</td></tr>
-<tr><td>Time to load</td><td id="s1">-</td><td id="t1">-</td></tr>
-<tr><td>Half-moves ahead in 5 s</td><td id="s2">-</td><td id="t2">-</td></tr>
-<tr><td>Positions per second</td><td id="s3">-</td><td id="t3">-</td></tr>
+<tr><th></th><th>Lozza 8</th><th>Stockfish 10, faster start</th><th>Maia 1100</th></tr>
+<tr><td>Result</td><td id="l0">-</td><td id="s0">-</td><td id="m0">-</td></tr>
+<tr><td>Time to load</td><td id="l1">-</td><td id="s1">-</td><td id="m1">-</td></tr>
+<tr><td>Half-moves ahead in 5 s</td><td id="l2">-</td><td id="s2">-</td><td id="m2">-</td></tr>
+<tr><td>Positions per second</td><td id="l3">-</td><td id="s3">-</td><td id="m3">-</td></tr>
+<tr><td>Time for one move</td><td id="l4">-</td><td id="s4">-</td><td id="m4">-</td></tr>
 </table>
+<p style="margin-top:14px"><a href="refresh.html"><b>Next: screen refresh test</b></a></p>
 
 <h2>This browser</h2>
 <table>
@@ -41,7 +43,7 @@ a { color: #000; }
 <tr><td>Missing</td><td id="mis"></td></tr>
 </table>
 <p class="small" id="ua" style="margin-top:8px"></p>
-<p class="note">Nothing is sent anywhere: the results stay on this screen. Both bots are free software under the GPL v3, and tomitankChess has small changes noted at the top of its file: <a href="https://github.com/niklasf/stockfish.js">Stockfish.js source</a> (<a href="licences/stockfish-GPL-3.0.txt">licence</a>), <a href="https://github.com/tomitank/tomitankChess">tomitankChess source</a> (<a href="licences/tomitankchess-GPL-3.0.txt">licence</a>).</p>
+<p class="note">Nothing is sent anywhere: the results stay on this screen. The bots are free software: <a href="https://github.com/op12no2/lozza">Lozza</a> (<a href="licences/lozza.txt">licence</a>), <a href="https://github.com/niklasf/stockfish.js">Stockfish.js</a> (<a href="licences/stockfish-GPL-3.0.txt">GPL v3</a>) and <a href="https://github.com/CSSLab/maia-chess">Maia</a> (<a href="licences/maia-GPL-3.0.txt">GPL v3</a>). <a href="https://github.com/MagnetoBear/kindle-chess-speed-test">What was changed, and the source of this page</a>.</p>
 
 <script>
 (function () {
@@ -100,24 +102,66 @@ a { color: #000; }
         d = last.match(/ depth (\d+)/); n = last.match(/ nodes (\d+)/);
         set(col + '2', d ? d[1] : '?');
         set(col + '3', n && s ? String(Math.round(n[1] / s)) : '?');
+        set(col + '4', s.toFixed(1) + ' s');
         end('Works (' + (line.split(' ')[1] || '?') + ')');
       }
     };
     w.postMessage('uci');
   }
 
+  /* Maia looks at the position once instead of searching ahead, so its time for one move is what matters. */
+  function testMaia(done) {
+    var t0 = new Date().getTime(), w, timer, finished = false, times = [], first = '';
+    var ask = [{
+      fen: 'r1bqkbnr/pp1ppppp/2n5/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4',
+      moves: 'c6e5 c6d4 c6b4 c6a5 c6b8 a7a6 a7a5 b7b6 b7b5 d7d6 d7d5 e7e6 e7e5 f7f6 f7f5 g7g6 g7g5 h7h6 h7h5 a8b8 d8c7 d8b6 d8a5 g8h6 g8f6'.split(' ')
+    }, {
+      fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
+      moves: 'b1c3 b1a3 g1h3 g1f3 a2a3 a2a4 b2b3 b2b4 c2c3 c2c4 d2d3 d2d4 e2e3 e2e4 f2f3 f2f4 g2g3 g2g4 h2h3 h2h4'.split(' ')
+    }];
+    function end(text) {
+      if (finished) { return; }
+      finished = true;
+      clearTimeout(timer);
+      try { w.terminate(); } catch (e) {}
+      set('m0', text);
+      done();
+    }
+    if (typeof Worker === 'undefined') { end('No workers'); return; }
+    try { w = new Worker('engines/maia.js'); } catch (e) { end('Failed: ' + e.message); return; }
+    timer = setTimeout(function () { end('No answer in 90 s'); }, 90000);
+    w.onerror = function (e) { end('Failed: ' + ((e && e.message) || 'unknown error')); };
+    w.onmessage = function (e) {
+      if (e.data === 'ready') {
+        set('m1', ((new Date().getTime() - t0) / 1000).toFixed(1) + ' s');
+        set('m2', 'does not search');
+        set('m3', 'does not search');
+        w.postMessage(ask[0]);
+        return;
+      }
+      times.push(e.data.ms);
+      first += (first ? ', ' : '') + e.data.move;
+      if (times.length < 2) { w.postMessage(ask[1]); return; }
+      set('m4', (times[0] / 1000).toFixed(1) + ' s, ' + (times[1] / 1000).toFixed(1) + ' s');
+      end(first === 'e7e5, e2e4' ? 'Works (' + first + ')' : 'Wrong moves (' + first + ')');
+    };
+  }
+
   el('go').onclick = function () {
-    var ids = ['s', 't'], a, b;
-    for (a = 0; a < 2; a++) { for (b = 0; b < 4; b++) { set(ids[a] + b, '-'); } }
+    var ids = ['l', 's', 'm'], a, b;
+    for (a = 0; a < 3; a++) { for (b = 0; b < 5; b++) { set(ids[a] + b, '-'); } }
     el('go').disabled = true;
     set('go', 'Testing...');
-    set('status', 'Testing Stockfish 10 (1 of 2). Please leave this page open.');
-    test('engines/stockfish10.js', 's', function () {
-      set('status', 'Testing tomitankChess (2 of 2). Please leave this page open.');
-      test('engines/tomitank7.js', 't', function () {
-        set('status', 'Finished. Take a photo of this screen and send it to Claude.');
-        set('go', 'Run again');
-        el('go').disabled = false;
+    set('status', 'Testing Lozza (1 of 3). Please leave this page open.');
+    test('engines/lozza8.js', 'l', function () {
+      set('status', 'Testing Stockfish (2 of 3). Please leave this page open.');
+      test('engines/stockfish10-fast.js', 's', function () {
+        set('status', 'Testing Maia (3 of 3). Please leave this page open.');
+        testMaia(function () {
+          set('status', 'Finished. Take a photo of this screen and send it to Claude.');
+          set('go', 'Run again');
+          el('go').disabled = false;
+        });
       });
     });
   };

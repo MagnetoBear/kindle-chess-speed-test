@@ -1,11 +1,23 @@
 # Kindle chess speed test
 
-A one-page test that shows how fast two chess bots run in a Kindle's web browser. Nothing is sent anywhere: results stay on the screen.
+A one-page test that shows how fast chess bots run in a Kindle's web browser. Nothing is sent anywhere: results stay on the screen.
+
+The test page runs:
+
+- `engines/lozza8.js`: [Lozza 8.0](https://github.com/op12no2/lozza) by Colin Jenkins, with a smaller memory table (`TTSIZE`). Free to use, see `licences/lozza.txt`.
+- `engines/stockfish10-fast.js`: described under Offline check.
+- `engines/maia1100.bin`: the Maia 1100 network from [maia-chess](https://github.com/CSSLab/maia-chess), under the GNU GPL v3. Converted from `maia-1100.pb.gz`: normalisation folded into the weights, the win/draw/loss part left out, stored as 16-bit numbers. `engines/maia.js` runs it.
+
+Used by earlier versions of the test:
 
 - `engines/stockfish10.js`: [Stockfish.js 10](https://github.com/niklasf/stockfish.js).
 - `engines/tomitank7.js`: [tomitankChess 7.0](https://github.com/tomitank/tomitankChess), changed to run in older browsers.
 
-Both bots are under the GNU GPL v3 (see `licences/`). The test page is released under the same licence.
+Stockfish.js and tomitankChess are under the GNU GPL v3 (see `licences/`). The test pages and `engines/maia.js` are released under the same licence.
+
+## Refresh test
+
+`refresh.html` moves pieces on a board in four ways, to see how a Kindle's screen handles small changes and ghosting.
 
 ## Offline check
 
