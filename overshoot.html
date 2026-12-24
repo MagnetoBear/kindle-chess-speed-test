@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>Kindle shade test</title>
+<style>
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; }
+body { margin: 0; padding: 10px 14px; background: #fff; color: #000; font: 18px/1.3 Bookerly, Georgia, serif; -webkit-user-select: none; user-select: none; }
+[hidden] { display: none !important; }
+h1 { font-size: 28px; font-weight: normal; margin: 8px 0 12px; }
+p { margin: 0 0 12px; }
+button { font: inherit; color: #000; background: #fff; border: 1px solid #000; border-radius: 0; padding: 12px 6px; outline: none; }
+.row { display: flex; margin-top: 10px; }
+.row button { flex: 1; }
+.row button + button { margin-left: 10px; }
+#status { height: 48px; margin: 0; }
+#field { position: relative; border: 1px solid #000; }
+.patch { position: absolute; }
+.patch svg { display: block; width: 100%; height: 100%; }
+.patch span { position: absolute; left: 0; right: 0; top: 100%; padding-top: 5px; text-align: center; font: 16px/1 Arial, sans-serif; }
+#sheet { display: flex; font: 15px/1 monospace; }
+#sheet div { flex: 1; white-space: pre; }
+#sheet p { margin: 0; padding: 6px 0; border-bottom: 1px solid #000; margin-right: 10px; }
+#foot { display: flex; align-items: center; margin-top: 8px; }
+#foot button { padding: 8px; }
+#foot button[disabled] { border-color: #fff; color: #000; }
+#foot canvas { margin-left: 14px; }
+</style>
+</head>
+<body>
+<section id="intro">
+  <h1>Shade test</h1>
+  <p>Six squares change shade a few times, then try to match the background, each in its own way.</p>
+  <p><b>Tap the square that blends in best.</b> Look for leftover shadows as well as the wrong shade.</p>
+  <p>There are four parts of about 8 minutes, the most useful first. Stop at any time and go on later: your picks are kept.</p>
+  <p>The box flashes between rounds to clear the screen.</p>
+  <p>After each part, take a photo of the results and send it to Claude.</p>
+  <div class="row"><button id="start" type="button">Start</button></div>
+  <div class="row" id="more" hidden><button id="so-far" type="button">Results so far</button><button id="clear" type="button">Start again</button></div>
+  <div class="row"><button id="leave" type="button">Other tests</button></div>
+</section>
+<section id="test" hidden>
+  <p id="status"></p>
+  <div id="field"></div>
+  <div class="row"><button id="same" type="button">All look the same</button><button id="none" type="button">None is close</button></div>
+  <div class="row"><button id="again" type="button">Show again</button><button id="back" type="button">Redo the last one</button><button id="stop" type="button">Stop</button></div>
+</section>
+<section id="results" hidden>
+  <p id="title"></p>
+  <div id="sheet"></div>
+  <div id="foot"><div style="flex:1"><div class="row" id="parts"><button id="part0" type="button">1</button><button id="part1" type="button">2</button><button id="part2" type="button">3</button><button id="part3" type="button">4</button></div><div class="row"><button id="home" type="button">Back</button><button id="next" type="button">Go on</button></div></div><canvas id="code"></canvas></div>
+</section>
+
+<script src="qr.js"></script>
+<script>
+var Test = (function () {
+  'use strict';
+  /* A shade is one of the 16 an e-ink screen has: 0 black, 15 white, written 0 to F.
+     Each round: [shades before the last change, the shade to match, shape or timing]. The squares start in the shade to match. */
+  var ROUNDS = [
+    /* 1: the changes that happen most in a game, some of them twice */
+    ['0', 'F'], ['0', 'B'], ['8', 'F'], ['F', 'B'], ['8', 'B'], ['0', 'E'], ['B', 'F'], ['F', '0'],
+    ['0', 'D'], ['0F', 'B'], ['9', 'B'], ['D', 'F'], ['0B0', 'B'], ['F', '8'], ['F0', 'B'], ['0F0', 'F'],
+    ['8', 'E'], ['0', 'B', 'queen'], ['8B8B8', 'B'], ['B', '0'], ['80', 'F'], ['B', '9'], ['08', 'B'], ['0', 'F'],
+    ['0', '8'], ['F0F', 'B'], ['8F8F8', 'F'], ['8', 'F', 'dot'], ['8', 'D'], ['0', 'B'], ['80', 'B'], ['0E0', 'E'],
+    ['08', 'F'], ['B', '8'], ['F', 'D'], ['0', 'F', 'queen'], ['0F0', 'B'], ['8', '0'], ['8', 'B', 'dot'], ['0F', 'B'],
+    ['0', '9'], ['0D0', 'D'], ['8', 'B'], ['8E8E8', 'E'], ['F0F', '0'], ['8', 'B', 'ring'], ['0B0B0', 'B', 'queen'], ['8', 'F'],
+    /* 2: every other change between two shades in use, and two shades before it */
+    ['C', 'B'], ['9', 'F'], ['D0', 'E'], ['F8', 'B'], ['D', '8'], ['9', 'E'], ['DF', 'E'], ['9F', 'B'],
+    ['6', 'B'], ['F9', 'B'], ['89', 'B'], ['E', 'B'], ['F', '9'], ['9', 'D'], ['E', 'D'], ['F0', 'E'],
+    ['0D', 'E'], ['8D', 'F'], ['F8', 'E'], ['D8', 'F'], ['D', 'B'], ['E', '8'], ['6', 'F'], ['2', 'B'],
+    ['B', 'E'], ['90', 'B'], ['C', 'F'], ['4', 'E'], ['4', 'F'], ['D', '0'], ['98', 'B'], ['4', 'B'],
+    ['09', 'B'], ['FD', 'E'], ['D0', 'F'], ['E', '9'], ['0D', 'F'], ['9', '0'], ['80', 'E'], ['D8', 'E'],
+    ['8F', 'B'], ['0F', 'E'], ['08', 'E'], ['D', '9'], ['B', 'D'], ['D', 'E'], ['2', 'F'], ['E', '0'],
+    /* 3: longer histories, shades that stood for a short or a long time, and shapes */
+    ['8F0F8F', 'F'], ['9B9B9', 'B'], ['0B8B', '9'], ['0EFE0', 'E'], ['F', '8'], ['0', 'E', 'queen'], ['0F0FD0', 'F'], ['DFDFD', 'F'],
+    ['8F8', 'F', 'dot'], ['8', 'E', 'dot'], ['8', 'E'], ['0F0', 'F', 'queen'], ['F', 'B', 'queen'], ['808080', 'B'], ['F0B8', 'B'], ['0', 'F', 'quick'],
+    ['F0', 'B'], ['0F0', 'F'], ['90B0F', 'B'], ['F', 'B', 'quick'], ['080808', 'F'], ['0B0', 'B'], ['F0F0F0', 'B'], ['DF08', 'F'],
+    ['80F80F', 'B'], ['0F0F0', 'F'], ['80', 'F'], ['0F0F0', 'B'], ['0', 'B', 'quick'], ['0F0F0F', 'F'], ['0', '8'], ['F0F0F', 'B'],
+    ['8B8', 'B', 'dot'], ['8D', 'E'], ['0', 'F', 'slow'], ['0', 'B', 'slow'], ['8', 'B', 'slow'], ['0', 'D'], ['B', 'F'], ['F', 'B', 'slow'],
+    ['8', 'B', 'quick'], ['8F', 'E'], ['FBFBF', 'B'], ['0D0D0', 'D'], ['B0B0B', 'F'], ['F8F8F8', 'B'], ['8', 'F', 'ring'], ['8E0E8', 'E']
+  ], PART = 48, TOTAL = 4 * PART; /* 4: the first part again, with ways closer to what was picked */
+  var CLEAR = 500, REST = 800, STEP = 900, BRIEF = 450, LOOK = 1000;
+  var SHAPES = {
+    square: '<path d="M0 0h100v100H0z"/>',
+    queen: '<path d="M20 28l14 26 4-34 12 32 12-32 4 34 14-26-10 50H30zM26 78h48v10H26z"/>',
+    dot: '<circle cx="50" cy="50" r="16"/>',
+    ring: '<path fill-rule="evenodd" d="M50 4a46 46 0 1 0 .01 0zM50 12a38 38 0 1 1 -.01 0z"/>'
+  };
+  var saved = { picks: [] }, order = [], ready = false, timers = [], patches = [], field = el('field'), sections = ['intro', 'test', 'results'];
+
+  function el(id) { return document.getElementById(id); }
+  function colour(n) { var h = n.toString(16); return '#' + h + h + h; }
+  function level(c) { return parseInt(c, 16); }
+  function show(id) { sections.forEach(function (s) { el(s).hidden = s !== id; }); }
+  function save() { try { localStorage.setItem('shade-test-2', JSON.stringify(saved)); } catch (e) { /* only lasts until the page closes */ } }
+
+  /* Six ways to make the last change, as [way, steps]. Ways: k go straight to a shade that many steps off, and stay.
+     s go there briefly, then to the right shade. n go to the right shade, nudge that many steps off, and back. */
+  function ways(round) {
+    var to = level(round[1]), before = round[0].split('').map(level), last = before[before.length - 1], up = last < to ? 1 : -1;
+    var lighter = before.some(function (b) { return b > to; }), darker = before.some(function (b) { return b < to; });
+    if (to === 15) { return [['k', 0], ['s', -2], ['n', -1], ['n', -2], ['n', -4], ['n', -7]]; }
+    if (to === 0) { return [['k', 0], ['s', 2], ['n', 2], ['n', 4], ['n', 8], ['n', 15]]; }
+    if (to === 14 && up > 0) { return [['k', 0], ['k', 1], ['s', 1], ['n', 1], ['n', -2], ['n', -4]]; }
+    if (to === 14) { return [['k', 0], ['k', -1], ['k', -2], ['s', -2], ['n', -2], ['n', 1]]; }
+    if (to === 13) { return up > 0 ? [['k', 0], ['k', 1], ['k', 2], ['s', 2], ['n', 2], ['n', -4]] : [['k', 0], ['k', -1], ['k', -2], ['s', -4], ['n', -4], ['n', 2]]; }
+    if (lighter && darker) { return [['k', -2], ['k', -1], ['k', 0], ['k', 1], ['k', 2], ['s', 4 * up]]; }
+    return [['k', 0], ['k', up], ['k', 2 * up], ['k', 3 * up], ['s', 4 * up], ['n', 4 * up]];
+  }
+  /* A closer look around an earlier pick: a little less, a little more, and the other ways as strong. */
+  function closer(round, pick) {
+    var to = level(round[1]), kind = /^[sn]/.test(pick) ? pick.charAt(0) : 'k', off = parseInt(pick.replace(/^[sn]/, ''), 10) || 0, sign = off < 0 ? -1 : 1, tries, seen = {};
+    if (!off) { sign = level(round[0].charAt(round[0].length - 1)) < to ? 1 : -1; }
+    if (to === 15) { sign = -1; }
+    if (to === 0) { sign = 1; }
+    tries = pick === 'x' ? [['k', 0], ['k', 5 * sign], ['k', 7 * sign], ['k', -2 * sign], ['s', 8 * sign], ['n', 8 * sign], ['s', -8 * sign], ['n', -8 * sign]] :
+      [[kind, off], [kind, off - sign], [kind, off + sign], [kind, off + 2 * sign], ['k', 0], [kind === 's' ? 'n' : 's', off || 2 * sign], [kind === 'n' ? 's' : 'n', off || 3 * sign]];
+    tries = tries.concat([['n', 2 * sign], ['s', 3 * sign], ['n', 5 * sign], ['n', -3 * sign], ['s', 6 * sign], ['n', 10 * sign]]);
+    return tries.filter(function (w) {
+      var id = to + w[1] < 0 || to + w[1] > 15 ? '' : w[1] ? w.join('') : 'k0', fresh = id && !seen[id];
+      seen[id] = true;
+      return fresh;
+    }).slice(0, 6);
+  }
+  function name(way) { return way === '=' || way === 'x' ? way : (way[0] === 'k' ? '' : way[0]) + (way[1] > 0 ? '+' : '') + way[1]; }
+
+  /* The last shades of one square, each with how long it stays. */
+  function ending(way, to) {
+    var off = Math.max(0, Math.min(15, to + way[1]));
+    return way[0] === 'k' ? [[off, 0]] : way[0] === 's' ? [[off, BRIEF], [to, 0]] : [[to, STEP], [off, BRIEF], [to, 0]];
+  }
+
+  /* The ways sit in a different order each round, always the same for a round, so that no place is favoured. */
+  function shuffle(list, seed) {
+    var out = list.slice(), i, j, t;
+    for (i = out.length - 1; i > 0; i--) { seed = (seed * 1103 + 377) % 65521; j = seed % (i + 1); t = out[i]; out[i] = out[j]; out[j] = t; }
+    return out;
+  }
+  function look(n) { return ROUNDS[n % ROUNDS.length]; }
+  function arranged(n) { return shuffle(n < ROUNDS.length ? ways(look(n)) : closer(look(n), saved.picks[n - ROUNDS.length]), n * 97 + 11); }
+
+  function layout() {
+    var wide = document.documentElement.clientWidth - 28, tall = Math.min(wide * 0.8, window.innerHeight - 210), size = Math.floor(Math.min(wide / 3.9, (tall - 70) / 2.4)), i, d;
+    field.style.height = Math.floor(tall) + 'px';
+    field.innerHTML = '';
+    patches = [];
+    for (i = 0; i < 6; i++) {
+      d = document.createElement('div');
+      d.className = 'patch';
+      d.style.width = d.style.height = size + 'px';
+      d.style.left = Math.round((wide - 3 * size) / 4 * (i % 3 + 1) + size * (i % 3)) + 'px';
+      d.style.top = Math.round((tall - 2 * size) / 3 * ((i / 3 | 0) + 1) + size * (i / 3 | 0) - 10) + 'px';
+      d.innerHTML = '<svg viewBox="0 0 100 100"></svg><span>' + (i + 1) + '</span>';
+      field.appendChild(d);
+      patches.push(d);
+    }
+  }
+  function paint(i, shade) { patches[i].firstChild.style.fill = colour(shade); }
+  function paintAll(shade) { for (var i = 0; i < 6; i++) { paint(i, shade); } }
+  function ground(shade) { field.style.background = colour(shade); field.style.color = shade < 7 ? '#fff' : '#000'; }
+  function later(ms, f) { timers.push(setTimeout(f, ms)); }
+  function quiet() { timers.forEach(clearTimeout); timers = []; ready = false; }
+
+  function round() {
+    var n = saved.picks.length, r, to, t, step, longest = 0;
+    quiet();
+    if (n >= TOTAL) { results(3); return; }
+    r = look(n); step = r[2] === 'quick' ? 400 : r[2] === 'slow' ? 5000 : STEP; to = level(r[1]);
+    order = arranged(n);
+    show('test');
+    if (!patches.length) { layout(); }
+    patches.forEach(function (p) { p.firstChild.innerHTML = SHAPES[r[2]] || SHAPES.square; });
+    el('status').textContent = 'Part ' + (Math.floor(n / PART) + 1) + ', round ' + (n % PART + 1) + ' of ' + PART + '. Watch.';
+    ground(0); paintAll(0);
+    later(CLEAR, function () { ground(15); paintAll(15); });
+    later(t = 2 * CLEAR, function () { ground(to); paintAll(to); });
+    t += REST;
+    r[0].split('').forEach(function (c) { later(t, function () { paintAll(level(c)); }); t += step; });
+    order.forEach(function (way, i) {
+      var at = t;
+      ending(way, to).forEach(function (s) { later(at, function () { paint(i, s[0]); }); at += s[1]; });
+      longest = Math.max(longest, at);
+    });
+    later(longest + LOOK, function () { ready = true; el('status').textContent = el('status').textContent.replace('Watch.', 'Tap the one that blends in best.'); });
+  }
+
+  function pick(p) {
+    if (!ready) { return; }
+    saved.picks.push(p === '=' || p === 'x' ? p : name(order[p]));
+    save();
+    if (saved.picks.length % PART) { round(); } else { results(saved.picks.length / PART - 1); }
+  }
+
+  function pad(s, n) { while (s.length < n) { s += ' '; } return s; }
+  /* part: 0 to 3 */
+  function results(part) {
+    var sheet = el('sheet'), c, k, code, done, canvas = el('code'), dots = window.devicePixelRatio || 1, each, pen, x, y;
+    quiet();
+    show('results');
+    sheet.innerHTML = '';
+    for (c = 0; c < 3; c++) {
+      var box = document.createElement('div');
+      for (k = c * 16; k < c * 16 + 16; k++) {
+        var p = document.createElement('p'), n = part * PART + k, r = look(n);
+        p.textContent = pad(String(n + 1), 4) + pad((r[2] ? { quick: '!', slow: '~' }[r[2]] || r[2].charAt(0) : '') + r[0] + '>' + r[1], 10) + (saved.picks[n] || '');
+        box.appendChild(p);
+      }
+      sheet.appendChild(box);
+    }
+    done = saved.picks.slice(part * PART, part * PART + PART);
+    el('title').textContent = 'Part ' + (part + 1) + (done.length < PART ? ', ' + done.length + ' of ' + PART + ' rounds so far' : ' is done. Take a photo of this page and send it to Claude.');
+    for (k = 0; k < 4; k++) { el('part' + k).disabled = k === part || saved.picks.length <= k * PART; }
+    code = QR.make('SHADE2 ' + (part + 1) + ' ' + done.join(' '));
+    each = Math.max(2, Math.floor(190 * dots / (code.size + 8)));
+    canvas.width = canvas.height = (code.size + 8) * each;
+    canvas.style.width = canvas.style.height = canvas.width / dots + 'px';
+    pen = canvas.getContext('2d');
+    pen.fillStyle = '#fff'; pen.fillRect(0, 0, canvas.width, canvas.height); pen.fillStyle = '#000';
+    for (y = 0; y < code.size; y++) { for (x = 0; x < code.size; x++) { if (code.dark[y * code.size + x]) { pen.fillRect((x + 4) * each, (y + 4) * each, each, each); } } }
+  }
+
+  function intro() {
+    quiet();
+    show('intro');
+    el('more').hidden = !saved.picks.length;
+    el('start').textContent = !saved.picks.length ? 'Start' : saved.picks.length < TOTAL ? 'Go on with part ' + (Math.floor(saved.picks.length / PART) + 1) + ', round ' + (saved.picks.length % PART + 1) : 'See the results';
+  }
+
+  try { saved = JSON.parse(localStorage.getItem('shade-test-2')) || saved; } catch (e) { /* nothing saved */ }
+  el('start').onclick = round;
+  el('so-far').onclick = function () { results(Math.min(3, Math.floor((saved.picks.length - 1) / PART))); };
+  [0, 1, 2, 3].forEach(function (k) { el('part' + k).onclick = function () { results(k); }; });
+  el('next').onclick = round;
+  el('clear').onclick = function () { saved = { picks: [] }; save(); intro(); };
+  el('leave').onclick = function () { location.href = 'index.html'; };
+  el('same').onclick = function () { pick('='); };
+  el('none').onclick = function () { pick('x'); };
+  el('again').onclick = round;
+  el('back').onclick = function () { saved.picks.pop(); save(); round(); };
+  el('stop').onclick = intro;
+  el('home').onclick = intro;
+  field.onclick = function (e) {
+    var i, r;
+    for (i = 0; i < patches.length; i++) {
+      r = patches[i].getBoundingClientRect();
+      if (e.clientX >= r.left - 12 && e.clientX <= r.right + 12 && e.clientY >= r.top - 12 && e.clientY <= r.bottom + 24) { pick(i); return; }
+    }
+  };
+  intro();
+  return { look: look, total: TOTAL, arranged: arranged, ending: ending, name: name };
+})();
+</script>
+</body>
+</html>

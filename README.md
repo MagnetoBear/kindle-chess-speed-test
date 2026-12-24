@@ -19,6 +19,12 @@ Stockfish.js and tomitankChess are under the GNU GPL v3 (see `licences/`). The t
 
 `refresh.html` moves pieces on a board in four ways, to see how a Kindle's screen handles small changes and ghosting.
 
+## Shade test
+
+`overshoot.html` changes six squares to the background's shade in six ways after a history of other shades, and asks which blends in best. The answers show how far to overshoot a shade on an e-ink screen, depending on what was there before. `qr.js` draws the results as a QR code.
+
+In the results, `0B>F +2` means: black, then shade B, then to white, and the best square stayed 2 of the 16 shades lighter. `s` went there briefly first, `n` was a nudge there and back afterwards, `=` all looked the same, `x` none was close. `!` and `~` mean that the shades before stood for a short or a long time, and `q`, `d` and `r` are shapes: queen, dot and ring.
+
 ## Offline check
 
 `offline.html` saves itself with a service worker (`sw.js`), then starts Stockfish with no internet.
